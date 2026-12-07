@@ -1,0 +1,35 @@
+name: test
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "17 4 * * 1"   # weekly, so a new Postgres minor release that breaks a recipe shows up
+jobs:
+  recipes:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: ["13", "14", "15", "16", "17", "18"]
+    services:
+      postgres:
+        image: postgres:${{ matrix.postgres }}
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - name: Seed, mask, check
+        shell: bash
+        run: |
+          psql -v ON_ERROR_STOP=1 -q -f sql/01_seed.sql
+          psql -v ON_ERROR_STOP=1 -q -f sql/02_mask.sql
+          psql -v ON_ERROR_STOP=1 -At -F ' ' -f sql/03_check.sql | tee result.txt
+          if awk '$NF != 0 { bad=1 } END { exit !bad }' result.txt; then echo "a check is not 0"; exit 1; fi
+          echo "all checks 0 on Postgres ${{ matrix.postgres }}"
